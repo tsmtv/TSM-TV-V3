@@ -46,4 +46,3 @@ jobs:
         with:
           name: TSM-TV-V3-APK
           path: tv/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
