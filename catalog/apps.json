@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "apps": [
+    {"id":"dikta","name":"DIKTA TV","apkUrl":"https://github.com/tsmtv/TSM-TV-V3/releases/download/appstore-v1/DIKTATV-Merah-8-news.apk","iconUrl":""},
+    {"id":"gvision","name":"GVISION TV","apkUrl":"https://github.com/tsmtv/TSM-TV-V3/releases/download/appstore-v1/GvisionTV.V3.Lite.apk","iconUrl":""},
+    {"id":"ion","name":"ION TV","apkUrl":"https://github.com/tsmtv/TSM-TV-V3/releases/download/appstore-v1/ion.tv.1.1.14.apk","iconUrl":""}
+  ]
+}

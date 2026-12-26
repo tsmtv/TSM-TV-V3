@@ -1,67 +1,42 @@
 package com.tsmtv.downloader;
 
 import android.app.*;
-import android.database.Cursor;
-import android.provider.Settings;
-import androidx.core.content.FileProvider;
-import java.io.File;
-import android.os.*;
 import android.content.*;
-import android.net.Uri;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
+import androidx.core.content.FileProvider;
 import org.json.*;
-import java.net.*;
 import java.io.*;
+import java.net.*;
 import java.util.*;
-import java.util.regex.*;
 
 public class MainActivity extends Activity {
- static class AppItem { String title, link; AppItem(String t,String l){title=t;link=l;} }
- final ArrayList<AppItem> apps=new ArrayList<>();
- GridView grid; TextView status; ProgressBar progress; Button installButton; File readyFile; long downloadId=-1; Handler polling=new Handler(Looper.getMainLooper()); BaseAdapter adapter; Handler ui=new Handler(Looper.getMainLooper());
- int navy=Color.rgb(14,22,38);
+ static class App {String name,url;App(String n,String u){name=n;url=u;}}
+ ArrayList<App> apps=new ArrayList<>();GridView grid;TextView status;ProgressBar bar;Button install;File apk;long downloadId=-1;Handler handler=new Handler(Looper.getMainLooper());BaseAdapter adapter;
+ String catalog="https://raw.githubusercontent.com/tsmtv/TSM-TV-V3/main/catalog/apps.json";
  @Override public void onCreate(Bundle state){super.onCreate(state);
- LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(28,20,28,12);root.setBackgroundColor(navy);setContentView(root);
- TextView heading=new TextView(this);heading.setText("TSM-TV  |  Aplikasi Android TV");heading.setTextColor(Color.WHITE);heading.setTextSize(26);heading.setTypeface(null,Typeface.BOLD);root.addView(heading);
- status=new TextView(this);status.setTextColor(0xffb6c9e1);status.setTextSize(15);status.setPadding(0,10,0,10);root.addView(status);
- Button refresh=new Button(this);refresh.setText("Muat Ulang Katalog");refresh.setAllCaps(false);root.addView(refresh);refresh.setOnClickListener(v->load());
- progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setVisibility(View.GONE);root.addView(progress,new LinearLayout.LayoutParams(-1,20));
- installButton=new Button(this);installButton.setText("Install APK yang Diunduh");installButton.setVisibility(View.GONE);root.addView(installButton);installButton.setOnClickListener(v->install());
- grid=new GridView(this);grid.setNumColumns(4);grid.setHorizontalSpacing(16);grid.setVerticalSpacing(16);grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setFocusable(true);grid.setClipToPadding(false);grid.setPadding(0,10,0,10);root.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
- adapter=new BaseAdapter(){public int getCount(){return apps.size();}public Object getItem(int p){return apps.get(p);}public long getItemId(int p){return p;}public View getView(int p,View old,android.view.ViewGroup parent){
- LinearLayout card=new LinearLayout(MainActivity.this);card.setOrientation(1);card.setGravity(Gravity.CENTER);card.setPadding(12,18,12,18);GradientDrawable shape=new GradientDrawable();shape.setColor(0xff243550);shape.setCornerRadius(18);card.setBackground(shape);card.setMinimumHeight(170);card.setFocusable(false);
- TextView icon=new TextView(MainActivity.this);icon.setText("APK");icon.setTextSize(30);icon.setTypeface(null,Typeface.BOLD);icon.setTextColor(0xff74c8ff);icon.setGravity(Gravity.CENTER);card.addView(icon,new LinearLayout.LayoutParams(-1,80));
- TextView name=new TextView(MainActivity.this);name.setText(apps.get(p).title);name.setTextColor(Color.WHITE);name.setTextSize(17);name.setMaxLines(2);name.setGravity(Gravity.CENTER);name.setEllipsize(android.text.TextUtils.TruncateAt.END);card.addView(name);return card;}};
- grid.setAdapter(adapter);grid.setOnItemClickListener((parent,view,pos,id)->showApp(apps.get(pos)));grid.setOnFocusChangeListener((v,has)->{if(has&&apps.size()>0)grid.setSelection(0);});load();}
- void showApp(AppItem app){String link=app.link;boolean direct=link.toLowerCase(Locale.ROOT).matches(".*\\.apk(?:[?#].*)?$");
- if(direct){new AlertDialog.Builder(this).setTitle(app.title).setMessage("Unduh APK dan tampilkan progres?").setPositiveButton("Download",(d,w)->download(link)).setNegativeButton("Batal",null).show();}
- else new AlertDialog.Builder(this).setTitle(app.title).setMessage("Link ini adalah halaman unduhan (misalnya MediaFire), bukan URL APK langsung. Buka browser untuk mengunduh. File dari browser perlu diinstal melalui pengelola berkas.").setPositiveButton("Buka Browser",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link)));}catch(Exception e){status.setText("Browser tidak tersedia");}}).setNegativeButton("Batal",null).show();}
- void download(String link){
- if(downloadId!=-1){status.setText("Tunggu unduhan sebelumnya selesai.");return;}
- readyFile=null;installButton.setVisibility(View.GONE);progress.setProgress(0);progress.setVisibility(View.VISIBLE);
- File dir=getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);if(dir==null){status.setText("Penyimpanan tidak tersedia");progress.setVisibility(View.GONE);return;}
- File file=new File(dir,"tsmtv-"+System.currentTimeMillis()+".apk");
- try{DownloadManager.Request req=new DownloadManager.Request(Uri.parse(link));req.setTitle("TSM-TV APK");req.setDescription("Mengunduh aplikasi");req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);req.setDestinationUri(Uri.fromFile(file));DownloadManager dm=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);downloadId=dm.enqueue(req);status.setText("Mengunduh APK...");poll(dm,downloadId,file);}catch(Exception e){downloadId=-1;progress.setVisibility(View.GONE);status.setText("Gagal mulai download: "+e.getMessage());}}
- void poll(DownloadManager dm,long id,File file){polling.postDelayed(()->{
- if(downloadId!=id)return;
- try(Cursor c=dm.query(new DownloadManager.Query().setFilterById(id))){if(c==null||!c.moveToFirst()){finishDownload("Unduhan tidak ditemukan",false,file);return;}
- int state=c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));long total=c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));long done=c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
- if(total>0){int percent=(int)Math.min(100,done*100/total);progress.setProgress(percent);status.setText("Mengunduh: "+percent+"% ("+(done/1024)+" KB)");}else status.setText("Mengunduh: "+(done/1024)+" KB");
- if(state==DownloadManager.STATUS_SUCCESSFUL){finishDownload("Download selesai. Tekan Install.",true,file);return;}
- if(state==DownloadManager.STATUS_FAILED){finishDownload("Download gagal. Periksa link APK.",false,file);return;}
- }catch(Exception e){finishDownload("Gagal membaca progres: "+e.getMessage(),false,file);return;}
- poll(dm,id,file);
- },700);}
- void finishDownload(String msg,boolean success,File file){downloadId=-1;status.setText(msg);progress.setVisibility(View.GONE);if(success&&file.exists()&&file.length()>0){readyFile=file;installButton.setVisibility(View.VISIBLE);}else installButton.setVisibility(View.GONE);}
- void install(){if(readyFile==null||!readyFile.exists()){status.setText("Unduh APK terlebih dahulu");return;}
- if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){new AlertDialog.Builder(this).setMessage("Izinkan pemasangan dari TSM-TV Downloader di pengaturan, lalu kembali dan tekan Install.").setPositiveButton("Pengaturan",(d,w)->{try{startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){status.setText("Tidak dapat membuka pengaturan");}}).setNegativeButton("Batal",null).show();return;}
- try{Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",readyFile);Intent i=new Intent(Intent.ACTION_VIEW);i.setDataAndType(uri,"application/vnd.android.package-archive");i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(i);}catch(Exception e){status.setText("Installer gagal dibuka: "+e.getMessage());}}
- void load(){status.setText("Mengambil katalog Blogger...");new Thread(()->{try{
- URL u=new URL("https://benqiu09.blogspot.com/feeds/posts/default?alt=json&max-results=100");HttpURLConnection c=(HttpURLConnection)u.openConnection();c.setConnectTimeout(15000);c.setReadTimeout(20000);ByteArrayOutputStream bytes=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)bytes.write(b,0,n);}c.disconnect();JSONObject feed=new JSONObject(bytes.toString("UTF-8")).getJSONObject("feed");JSONArray entries=feed.optJSONArray("entry");ArrayList<AppItem> result=new ArrayList<>();if(entries!=null)for(int i=0;i<entries.length();i++){JSONObject e=entries.getJSONObject(i);String title=e.getJSONObject("title").optString("$t");JSONObject content=e.optJSONObject("content");String html=content==null?"":content.optString("$t");Matcher m=Pattern.compile("href\\s*=\\s*['\"]([^'\"]+)['\"]",Pattern.CASE_INSENSITIVE).matcher(html);while(m.find()){String link=m.group(1).replace("&amp;","&");String low=link.toLowerCase(Locale.ROOT);if(link.startsWith("https://")&&(low.contains(".apk")||low.contains("mediafire.com/file/"))){result.add(new AppItem(title,link));break;}}}
- ui.post(()->{apps.clear();apps.addAll(result);adapter.notifyDataSetChanged();status.setText(apps.size()+" aplikasi ditemukan. Pilih dengan remote TV.");grid.requestFocus();});
- }catch(Exception ex){ui.post(()->status.setText("Gagal memuat katalog: "+ex.getMessage()));}}).start();}
+ LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(24,14,24,14);root.setBackgroundColor(0xff101827);setContentView(root);
+ TextView title=new TextView(this);title.setText("TSM-TV App Store");title.setTextColor(Color.WHITE);title.setTextSize(27);title.setTypeface(null,Typeface.BOLD);root.addView(title);
+ status=new TextView(this);status.setTextColor(0xffd3e4fa);status.setTextSize(16);status.setPadding(0,10,0,10);root.addView(status);
+ LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(0);root.addView(buttons);
+ Button reload=new Button(this);reload.setText("Muat ulang");reload.setOnClickListener(v->load());buttons.addView(reload);
+ install=new Button(this);install.setText("Install APK");install.setVisibility(View.GONE);install.setOnClickListener(v->install());buttons.addView(install);
+ bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setVisibility(View.GONE);root.addView(bar,new LinearLayout.LayoutParams(-1,20));
+ grid=new GridView(this);grid.setNumColumns(4);grid.setHorizontalSpacing(16);grid.setVerticalSpacing(16);grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setSelector(android.R.color.holo_blue_light);grid.setFocusable(true);grid.setFocusableInTouchMode(true);grid.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);root.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
+ adapter=new BaseAdapter(){public int getCount(){return apps.size();}public Object getItem(int p){return apps.get(p);}public long getItemId(int p){return p;}public View getView(int p,View old,ViewGroup parent){LinearLayout card=new LinearLayout(MainActivity.this);card.setOrientation(1);card.setGravity(Gravity.CENTER);card.setPadding(10,15,10,15);card.setMinimumHeight(170);GradientDrawable bg=new GradientDrawable();bg.setColor(0xff263953);bg.setCornerRadius(16);card.setBackground(bg);TextView icon=new TextView(MainActivity.this);icon.setText("APK");icon.setTextColor(0xff7bd1ff);icon.setTypeface(null,Typeface.BOLD);icon.setTextSize(32);icon.setGravity(Gravity.CENTER);card.addView(icon,new LinearLayout.LayoutParams(-1,95));TextView name=new TextView(MainActivity.this);name.setText(apps.get(p).name);name.setTextColor(-1);name.setTextSize(17);name.setGravity(Gravity.CENTER);card.addView(name);return card;}};
+ grid.setAdapter(adapter);grid.setOnItemClickListener((a,v,p,id)->choose(apps.get(p)));
+ grid.setOnKeyListener((v,key,e)->{if(e.getAction()==KeyEvent.ACTION_DOWN&&(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER)){int p=grid.getSelectedItemPosition();if(p>=0&&p<apps.size())choose(apps.get(p));return true;}return false;});load();}
+ void load(){status.setText("Memuat katalog...");new Thread(()->{try{HttpURLConnection c=(HttpURLConnection)new URL(catalog).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(20000);if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode()+". Upload catalog/apps.json ke branch main.");ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}c.disconnect();JSONArray data=new JSONObject(out.toString("UTF-8")).getJSONArray("apps");ArrayList<App> result=new ArrayList<>();for(int i=0;i<data.length();i++){JSONObject o=data.getJSONObject(i);String name=o.optString("name");String url=o.optString("apkUrl");if(url.startsWith("https://")&&name.length()>0)result.add(new App(name,url));}handler.post(()->{apps.clear();apps.addAll(result);adapter.notifyDataSetChanged();status.setText(apps.size()+" aplikasi. Pilih dengan arah remote lalu OK.");grid.requestFocus();if(!apps.isEmpty())grid.setSelection(0);});}catch(Exception e){handler.post(()->status.setText("Katalog gagal: "+e.getMessage()));}}).start();}
+ void choose(App app){new AlertDialog.Builder(this).setTitle(app.name).setMessage("Download APK dari GitHub Releases?").setPositiveButton("Download",(d,w)->download(app.url)).setNegativeButton("Batal",null).show();}
+ void download(String url){if(downloadId!=-1){status.setText("Tunggu unduhan sebelumnya selesai");return;}File dir=getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);if(dir==null){status.setText("Penyimpanan tidak tersedia");return;}apk=null;install.setVisibility(View.GONE);bar.setProgress(0);bar.setVisibility(View.VISIBLE);File file=new File(dir,"tsmtv-"+System.currentTimeMillis()+".apk");try{DownloadManager.Request req=new DownloadManager.Request(Uri.parse(url));req.setTitle("TSM-TV APK");req.setDestinationUri(Uri.fromFile(file));req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);DownloadManager dm=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);downloadId=dm.enqueue(req);poll(dm,downloadId,file);}catch(Exception e){downloadId=-1;bar.setVisibility(View.GONE);status.setText("Download gagal: "+e.getMessage());}}
+ void poll(DownloadManager dm,long id,File file){handler.postDelayed(()->{if(downloadId!=id)return;try(Cursor c=dm.query(new DownloadManager.Query().setFilterById(id))){if(c==null||!c.moveToFirst()){finish(false,file);return;}int s=c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));long total=c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));long done=c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));if(total>0){int pct=(int)Math.min(100,done*100/total);bar.setProgress(pct);status.setText("Mengunduh "+pct+"%");}else status.setText("Mengunduh "+done/1024+" KB");if(s==DownloadManager.STATUS_SUCCESSFUL){finish(true,file);return;}if(s==DownloadManager.STATUS_FAILED){finish(false,file);return;}}catch(Exception e){finish(false,file);return;}poll(dm,id,file);},700);}
+ void finish(boolean ok,File file){downloadId=-1;bar.setVisibility(View.GONE);if(ok&&file.exists()&&file.length()>0){apk=file;status.setText("Download selesai. Tekan Install.");install.setVisibility(View.VISIBLE);install.requestFocus();}else status.setText("Download gagal. Periksa link dan koneksi.");}
+ void install(){if(apk==null||!apk.exists()){status.setText("File APK belum ada");return;}if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){new AlertDialog.Builder(this).setMessage("Izinkan instalasi dari TSM-TV App Store di pengaturan, kemudian tekan Install lagi.").setPositiveButton("Pengaturan",(d,w)->{try{startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){status.setText("Pengaturan tidak tersedia");}}).setNegativeButton("Batal",null).show();return;}try{Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",apk);Intent intent=new Intent(Intent.ACTION_VIEW);intent.setDataAndType(uri,"application/vnd.android.package-archive");intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(intent);}catch(Exception e){status.setText("Installer gagal: "+e.getMessage());}}
 }
