@@ -2,17 +2,23 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, utama]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: televisi
     steps:
       - uses: actions/checkout@v4
+
+      - name: Tampilkan isi repositori
+        run: find . -maxdepth 3 -not -path "./.git*"
+
+      - name: Cari proyek Gradle
+        run: |
+          f=$(find . -name "settings.gradle*" -not -path "*/.git/*" | head -n 1)
+          echo "Ditemukan: $f"
+          echo "PROJECT_DIR=$(dirname "$f")" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -22,9 +28,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: televisi/aplikasi/build/outputs/apk/debug/*.apk
+          path: "**/build/outputs/apk/debug/*.apk"
