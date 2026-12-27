@@ -1,4 +1,4 @@
-name: Extract APK Icons
+name: Extract APK Icons (diagnostic v2)
 on:
   workflow_dispatch:
 jobs:
@@ -7,57 +7,58 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Install tools
+      - name: Download APKs
         run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip python3-pil
-      - name: Download release APKs
-        env:
-          BASE: https://github.com/tsmtv/TSM-TV-V3/releases/download/appstore-v1
-        run: |
-          mkdir -p apks icons
+          mkdir -p apks icons reports
+          BASE='https://github.com/tsmtv/TSM-TV-V3/releases/download/appstore-v1'
           curl -fL --retry 3 "$BASE/DIKTATV-Merah-8-news.apk" -o apks/dikta.apk
           curl -fL --retry 3 "$BASE/GvisionTV.V3.Lite.apk" -o apks/gvision.apk
           curl -fL --retry 3 "$BASE/ion.tv.1.1.14.apk" -o apks/ion.apk
-          for f in apks/*.apk; do unzip -tq "$f" >/dev/null || exit 1; done
-      - name: Extract best raster icon candidates
+      - name: Install image tools
+        run: python3 -m pip install --user Pillow
+      - name: Inspect all APK raster resources
         run: |
           python3 - <<'PY'
-          import zipfile, io, os, re
+          import os, io, zipfile
           from PIL import Image
           os.makedirs('icons',exist_ok=True)
-          for name in ['dikta','gvision','ion']:
-              path=f'apks/{name}.apk'
+          os.makedirs('reports',exist_ok=True)
+          for app in ('dikta','gvision','ion'):
               candidates=[]
-              with zipfile.ZipFile(path) as z:
-                  for entry in z.namelist():
-                      low=entry.lower()
-                      if not low.startswith('res/') or not low.endswith(('.png','.webp')):
-                          continue
-                      if not any(x in low for x in ['mipmap','ic_launcher','app_icon','icon']):
-                          continue
-                      try:
-                          with z.open(entry) as stream:
-                              im=Image.open(io.BytesIO(stream.read())).convert('RGBA')
-                          w,h=im.size
-                          if w<36 or h<36 or max(w,h)>2048: continue
-                          score=(100 if 'ic_launcher' in low else 0)+(60 if 'mipmap' in low else 0)+(30 if 'icon' in low else 0)+(10 if 'xxxhdpi' in low else 0)+min(w,h)/10
-                          if 'foreground' in low: score-=20
-                          if 'background' in low: score-=100
-                          candidates.append((score,entry,im))
-                      except Exception: pass
-              if candidates:
+              with zipfile.ZipFile('apks/'+app+'.apk') as z:
+                  entries=z.namelist()
+                  with open('reports/'+app+'.txt','w') as report:
+                      report.write('APK entries: '+str(len(entries))+'\n')
+                      report.write('Potential XML icons:\n')
+                      for e in entries:
+                          if e.startswith('res/') and e.endswith('.xml') and ('mipmap' in e.lower() or 'icon' in e.lower()): report.write(e+'\n')
+                      report.write('\nRaster candidates:\n')
+                      for e in entries:
+                          if not e.startswith('res/') or not e.lower().endswith(('.png','.webp','.jpg','.jpeg')): continue
+                          try:
+                              with z.open(e) as f: img=Image.open(io.BytesIO(f.read())); img.load()
+                              w,h=img.size
+                              if w<40 or h<40 or w>2048 or h>2048: continue
+                              low=e.lower()
+                              ratio=min(w,h)/max(w,h)
+                              score=(120 if 'ic_launcher' in low else 0)+(90 if 'mipmap' in low else 0)+(50 if 'icon' in low else 0)+(30 if 'logo' in low else 0)+(20 if 'drawable' in low else 0)+min(w,h)/8+ratio*40
+                              if 'background' in low: score-=80
+                              if 'foreground' in low: score-=10
+                              candidates.append((score,e,img.copy()))
+                              report.write(f'{score:.1f} {w}x{h} {e}\n')
+                          except Exception: pass
                   candidates.sort(key=lambda x:x[0],reverse=True)
-                  _,source,image=candidates[0]
-                  image.thumbnail((512,512))
-                  image.save(f'icons/{name}.png')
-                  print(f'{name}: {source} -> icons/{name}.png')
-              else:
-                  print(f'WARNING: no raster icon candidate found in {path}. May use adaptive/vector XML resources.')
+                  if candidates:
+                      _,path,img=candidates[0]
+                      img=img.convert('RGBA'); img.thumbnail((512,512)); img.save('icons/'+app+'.png')
+                      print(app, 'selected', path)
+                  else: print(app, 'no usable raster image; see report')
           PY
-      - name: Upload icons
+      - name: Upload icons and diagnostic reports
         uses: actions/upload-artifact@v4
         with:
-          name: TSM-TV-Extracted-Icons
-          path: icons/*.png
-          if-no-files-found: warn
+          name: TSM-TV-Icons-and-Reports-v2
+          path: |
+            icons/
+            reports/
+          if-no-files-found: error
